@@ -34,7 +34,9 @@ mcmc_samp(
   a_adapt = 1000,
   b_adapt = 1200,
   n_batch = 50,
-  acc_target = 0.234
+  sd_delta = 0.1,
+  acc_target = 0.234,
+  type_mcmc = 1
 )
 }
 \arguments{

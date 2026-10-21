@@ -5,6 +5,10 @@ sample_psi_gibbs_cpp <- function(psi_i, mean_post_psi, prec_post_psi, n_gibbs = 
     .Call(`_BayesShape_sample_psi_gibbs_cpp`, psi_i, mean_post_psi, prec_post_psi, n_gibbs)
 }
 
+sample_psi_gibbs_cpp_new <- function(psi_i, mean_post_psi, prec_post_psi, n_gibbs = 5L) {
+    .Call(`_BayesShape_sample_psi_gibbs_cpp_new`, psi_i, mean_post_psi, prec_post_psi, n_gibbs)
+}
+
 update_alpha_delta_structured_cpp <- function(xcov, psi, ytrans, sigma_inv, h_post, Q_post) {
     .Call(`_BayesShape_update_alpha_delta_structured_cpp`, xcov, psi, ytrans, sigma_inv, h_post, Q_post)
 }

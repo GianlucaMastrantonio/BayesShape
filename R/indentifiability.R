@@ -575,6 +575,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     var_skew_id <- NULL
     var_skew_id_alt <- NULL
 
+    delta_mat_id <- NULL
+    delta_mat_id_alt <- NULL
+
+    var_marg_time_id <- NULL
+    var_marg_time_id_alt <- NULL
+
+    var_cond_ar_id <- NULL
+    var_cond_ar_id_alt <- NULL
 
     # " da controllare e sistemare"
     # var_ar_id <- NULL
@@ -589,6 +597,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     var_skew_id <- array(NA, dim = c(k * p, k * p, n, nsim))
     var_skew_id_alt <- var_skew_id
 
+    var_marg_time_id <- array(NA, dim = c(k * p, k * p, n, nsim))
+    var_marg_time_id_alt <- var_marg_time_id
+
+    var_cond_ar_id <- array(NA, dim = c(k * p, k * p, n, nsim))
+    var_cond_ar_id_alt <- var_cond_ar_id
+
+    delta_mat_id <- array(NA, dim = c(k * p, k * p, n, nsim))
+    delta_mat_id_alt <- delta_mat_id
 
     # " da controllare e sistemare"
     # var_ar_id <- model_out$transformed_parameters$var_ar
@@ -663,7 +679,7 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
       xalpha_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
 
       par <- array(model_out$parameters$delta, dim = c(k * p, nsim))
-      ret <- identify_diagonal_obj(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, nsim = nsim)
+      ret <- identify_diagonal_obj_wrong(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, nsim = nsim)
       delta_id[, , h_set, ] <- round(ret$par, approx_dec)
       delta_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
 
@@ -723,12 +739,48 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
         mean_skew_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
       }
 
-      if (cov_par == T) {
+      if (cov_par == T) 
+      {
         par <- model_out$transformed_parameters$var_skew
         dim(par) <- c(k * p, k * p, nsim)
         ret <- identify_square_obj(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, dim_mat = k * p, nsim = nsim)
         var_skew_id[, , h_set, ] <- round(ret$par, approx_dec)
         var_skew_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
+        #
+        # identify_diagonal_obj(par, ident, iobs, k, p, nsim)
+        par <- model_out$transformed_parameters$delta_mat
+        dim(par) <- c(k * p, k * p, nsim)
+        ret <- identify_square_obj(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, dim_mat = k * p, nsim = nsim)
+        delta_mat_id[, , h_set, ] <- round(ret$par, approx_dec)
+        delta_mat_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
+      }
+    }
+
+    if(model == "Temp")
+    {
+      if(cov_par ==T)
+      {
+        par <- model_out$transformed_parameters$var_marg_time
+        dim(par) <- c(k * p, k * p, nsim)
+        ret <- identify_square_obj(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, dim_mat = k * p, nsim = nsim)
+        var_marg_time_id[, , h_set, ] <- round(ret$par, approx_dec)
+        var_marg_time_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
+
+        par <- model_out$transformed_parameters$var_cond_ar
+        dim(par) <- c(k * p, k * p, nsim)
+        ret <- identify_square_obj(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, dim_mat = k * p, nsim = nsim)
+        var_cond_ar_id[, , h_set, ] <- round(ret$par, approx_dec)
+        var_cond_ar_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
+
+        par <- model_out$transformed_parameters$delta_mat
+        dim(par) <- c(k * p, k * p, nsim)
+        ret <- identify_square_obj(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, dim_mat = k * p, nsim = nsim)
+        delta_mat_id[, , h_set, ] <- round(ret$par, approx_dec)
+        delta_mat_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
+      }
+      if(cov_par == F)
+      {
+
       }
     }
 
@@ -753,9 +805,12 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     mean_skew_id = mean_skew_id,
     delta_id = delta_id,
     sigma_id = sigma_id,
+    delta_mat_id = delta_mat_id,
     # var_ar_id = var_ar_id,
     # var_norm_id = var_norm_id,
     var_skew_id = var_skew_id,
+    var_marg_time_id = var_marg_time_id,
+    var_cond_ar_id = var_cond_ar_id,
     ar_id = ar_id
   )
   ret_id_alt <- list(
@@ -768,9 +823,12 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     mean_skew_id = mean_skew_id_alt,
     delta_id = delta_id_alt,
     sigma_id = sigma_id_alt,
+    delta_mat_id = delta_mat_id_alt,
     #  var_ar_id = var_ar_id_alt,
     #  var_norm_id = var_norm_id_alt,
     var_skew_id = var_skew_id_alt,
+    var_marg_time_id = var_marg_time_id_alt,
+    var_cond_ar_id = var_cond_ar_id_alt,
     ar_id = ar_id_alt
   )
 
@@ -878,6 +936,65 @@ identify_k_times_p_obj <- function(par, ident, iobs, k, p, nsim, rm_loc = T) {
 #'
 #' @keywords internal
 identify_diagonal_obj <- function(par, ident, iobs, k, p, nsim) {
+  # loc_mat <- matrix(0, nrow = k, ncol = p)
+
+  par_alt <- par
+  for (isim in 1:nsim)
+  {
+    # if (rm_loc == T) {
+    #  for (ip in 1:p)
+    #  {
+    #    par[, ip, isim] <- par[, ip, isim] - ident$ret_id$loc[ip, iobs, isim]
+    #  }
+    # }
+    rmat <- matrix(0, nrow = p, ncol = p)
+    theta <- ident$ret_id$rot[iobs, isim]
+    rmat[1, 1] <- cos(theta)
+    rmat[1, 2] <- -sin(theta)
+    rmat[2, 1] <- sin(theta)
+    rmat[2, 2] <- cos(theta)
+
+    rmat_k <- kronecker(rmat, diag(k))
+    
+    par[, ,isim] <- t(rmat_k) %*% par[, ,isim ]
+
+    eimat <- diag(1, 2)
+    eimat[2, 2] <- ident$ret_id$ref[iobs, isim]
+    eimat_k <- kronecker(eimat, diag(k))
+    par[, , isim] <- eimat_k %*% par[, , isim ]
+
+    par[, , isim] <- par[, , isim ] / ident$ret_id$size[iobs, isim]
+
+    par_alt[, ,isim] <- par[, ,isim ]
+
+    par_alt[, , isim] <- par_alt[,, isim ] / ident$ret_id_alt$size[iobs, isim]
+
+    eimat_alt <- diag(1, 2)
+    eimat_alt[2, 2] <- ident$ret_id_alt$ref[iobs, isim]
+    eimat_alt_k <- kronecker(eimat_alt, diag(k))
+    par_alt[, , isim] <- eimat_alt_k %*% par_alt[, , isim ]
+
+    rmat_alt <- matrix(0, nrow = p, ncol = p)
+    theta_alt <- ident$ret_id_alt$rot[iobs, isim]
+    rmat_alt[1, 1] <- cos(theta_alt)
+    rmat_alt[1, 2] <- -sin(theta_alt)
+    rmat_alt[2, 1] <- sin(theta_alt)
+    rmat_alt[2, 2] <- cos(theta_alt)
+    rmat_alt_k <- kronecker(rmat_alt, diag(k))
+
+    par_alt[, , isim] <- t(rmat_alt_k) %*% par_alt[, , isim ]
+
+    # if (rm_loc == T) {
+    #  for (ip in 1:p)
+    #  {
+    #    par_alt[, ip, isim] <- par_alt[, ip, isim] - ident$ret_id_alt$loc_alt[ip, iobs, isim]
+    #  }
+    # }
+  }
+  return(list(par = par, par_alt = par_alt))
+}
+
+identify_diagonal_obj_wrong <- function(par, ident, iobs, k, p, nsim) {
   # questo è per delta e forse ar parameter è per tutti quei parametri che quando li srotoli, pososno essere scrivvi come un a matrice diagonale
   # loc_mat <- matrix(0, nrow = k, ncol = p)
 
@@ -1086,7 +1203,7 @@ identification_real <- function(obj_for_ident_real, dataset, model_out, model = 
   n <- dim(model_out$model$ydata)[3]
   m <- dim(model_out$parameters$alpha)[3]
 
-ar <- array(0, dim = c(k, p, 1))
+  ar <- array(0, dim = c(k, p, 1))
   if(model == "Temp")
   {
     ar <-  array(dataset$ar, dim = c(k, p, 1))
@@ -1117,12 +1234,21 @@ ar <- array(0, dim = c(k, p, 1))
   var_skew <- array(NA, dim = c(k * p, k * p, 1))
   var_skew[, , 1] <- dataset$sigma + diag(c(dataset$delta)^2) * (1 - 2 / pi)
 
+  var_marg_time <- array(0, dim = c(k * p, k * p, 1))
+  var_cond_ar <- array(0, dim = c(k * p, k * p, 1))
+  if (model == "Temp") {
+    var_marg_time[, , 1] <- dataset$var_marg_time
+    var_cond_ar[, , 1] <- dataset$var_cond_ar
+  }
   data_as_post_samples$transformed_parameters <- list(
     xalpha = array(dataset$mu, dim = c(k, p, n, 1)),
     psidelta = psidelta,
     xalpha_psidelta = array(psidelta[, , , 1] + dataset$mu, dim = c(k, p, n, 1)),
     mean_skew = mean_skew,
-    var_skew = var_skew
+    var_skew = var_skew,
+    delta_mat = array(dataset$delta_mat, dim = c(k * p, k * p, 1)),
+    var_marg_time = array(var_marg_time, dim = c(k * p, k * p, 1)),
+    var_cond_ar = array(var_cond_ar, dim = c(k * p, k * p, 1))
   )
 
   return(identification_mcmc(obj_for_ident = obj_for_ident_real, model_out = data_as_post_samples, model = model, observ = observ, cov_par = cov_par, which_save = which_save))

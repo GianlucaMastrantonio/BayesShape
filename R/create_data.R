@@ -126,7 +126,7 @@ create_datasets <- function(
   reg_coef,
   covariates,
   seed_sim,
-  replications,
+  replications, 
   sets ,
   min_k,
   n_miss 
@@ -154,7 +154,7 @@ create_datasets <- function(
   {
     stop("Number of rows in covariates must be equal to n")
   }
-  # check_array_dim(reg_coef, c(k, p, 10), "reg_coef")
+  # check_array_dim(reg_coef, c(k, p, 10), "reg_coef")z
 
   # varinza della normale
   sigma_norm <- diag(c(sigma_variances_normal)^0.5) %*% sigma_correlations_normal %*% diag(c(sigma_variances_normal)^0.5)
@@ -289,6 +289,7 @@ create_datasets <- function(
     psi = simplify2array(psi_norm),
     sigma = sigma_norm,
     delta = matrix(diag(delta_mat_norm), ncol = p),
+    delta_mat = delta_mat_norm,
     alpha = reg_coef_no_cov,
     mu = simplify2array(mean_vec_no_cov),
     reg_coef = reg_coef_no_cov,
@@ -302,6 +303,7 @@ create_datasets <- function(
     psi = simplify2array(psi_norm),
     sigma = sigma_norm,
     delta = matrix(diag(delta_mat_norm), ncol = p),
+    delta_mat = delta_mat_norm,
     alpha = reg_coef_cov,
     mu = simplify2array(mean_vec_cov),
     reg_coef = reg_coef_cov,
@@ -315,6 +317,7 @@ create_datasets <- function(
     psi = simplify2array(psi_temp),
     sigma = sigma_temp,
     delta = matrix(diag(delta_mat_temp), ncol = p),
+    delta_mat = delta_mat_temp,
     alpha = reg_coef_no_cov,
     mu = simplify2array(mean_vec_no_cov),
     reg_coef = reg_coef_no_cov,
@@ -322,7 +325,10 @@ create_datasets <- function(
     reg = ~1,
     covariates = data.frame(rep(1, n)),
     ar = arpar,
+    ar_mat = diag(c(arpar)),
     ar_component = simplify2array(ar_component),
+    var_marg_time = sigma_temp + delta_mat_temp %*% t(delta_mat_temp),
+    var_cond_ar = sigma_temp + (delta_mat_temp %*% t(delta_mat_temp))* diag((1 - c(arpar)^2)),
     coord_plus_ar = simplify2array(coord_plus_ar)
   )
 
@@ -331,6 +337,7 @@ create_datasets <- function(
     psi = simplify2array(psi_temp),
     sigma = sigma_temp,
     delta = matrix(diag(delta_mat_temp), ncol = p),
+    delta_mat = delta_mat_temp,
     alpha = reg_coef_cov,
     mu = simplify2array(mean_vec_cov),
     reg_coef = reg_coef_cov,
@@ -338,6 +345,9 @@ create_datasets <- function(
     reg = update(reg, ~ . + 1),
     covariates = covariates,
     ar = arpar,
+    ar_mat = diag(c(arpar)),
+    var_marg_time = sigma_temp + delta_mat_temp %*% t(delta_mat_temp),
+    var_cond_ar = sigma_temp + (delta_mat_temp %*% t(delta_mat_temp) )* diag((1 - c(arpar)^2)),
     ar_component = simplify2array(ar_component),
     coord_plus_ar = simplify2array(coord_plus_ar)
   )
@@ -347,6 +357,7 @@ create_datasets <- function(
     psi = simplify2array(psi_skew),
     sigma = sigma_skew,
     delta = matrix(diag(delta_mat_skew), ncol = p),
+    delta_mat = delta_mat_skew,
     alpha = reg_coef_no_cov,
     mu = simplify2array(mean_vec_no_cov),
     reg_coef = reg_coef_no_cov,
@@ -360,6 +371,7 @@ create_datasets <- function(
     psi = simplify2array(psi_skew),
     sigma = sigma_skew,
     delta = matrix(diag(delta_mat_skew), ncol = p),
+    delta_mat = delta_mat_skew,
     alpha = reg_coef_cov,
     mu = simplify2array(mean_vec_cov),
     reg_coef = reg_coef_cov,
@@ -378,22 +390,26 @@ create_datasets <- function(
 
   rx <- diff(range(coords[, 1]))
   ry <- diff(range(coords[, 2]))
+  #print("A")
   for (id in 1:(sets + 1))
   {
     molt <- (id - 1) / (sets)
     theta[1, id, , ] <- runif(replications * n, -pi * molt, pi * molt)
-    eta[1, id, , ] <- runif(replications * n, -rx * molt, rx * molt)
-    eta[2, id, , ] <- runif(replications * n, -ry * molt, ry * molt)
+    eta[1, id, , ] <- runif(replications * n, rx / 2 * molt, rx / 2 * molt)
+    eta[2, id, , ] <- runif(replications * n, -ry / 2 * molt, ry / 2 * molt)
+    #print("B")
     if (id == 1) {
       lambda[1, id, , ] <- 1
     } else {
-      lambda[1, id, , ] <- runif(replications * n, 1, (5 + molt))
+      lambda[1, id, , ] <- 2^(runif(replications * n, 0, molt * 2))
     }
     # lambda[1, id, , ] <- runif(replications * n, 1, (5 + molt))
+    # print("C")
     if (id == 1) {
       ei[1, id, , ] <- 1
     } else {
-      ei[1, id, , ] <- sample(c(-1, 1), replications * n, replace = T, prob = 0.25 + c(0.5 * molt, 0.5 * (1 - molt)))
+      seq_p <- seq(0, 0.5, length.out = sets + 1)
+      ei[1, id, , ] <- sample(c(-1, 1), replications * n, replace = T, prob = c(seq_p[id], 1 - seq_p[id]))
     }
   }
 
