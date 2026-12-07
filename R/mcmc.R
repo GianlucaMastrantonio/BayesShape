@@ -315,4 +315,112 @@ mcmc_samp <- function(
       )
     )
   }
+  if (type_mcmc == 5) {
+    return(
+      mcmc_samp_type5(ydata,
+        model = model,
+        covariates = covariates,
+        reg = reg,
+        init_alpha = init_alpha,
+        init_sigma = init_sigma,
+        init_psi = init_psi,
+        init_delta = init_delta,
+        init_ar = init_ar,
+        init_eta = init_eta,
+        init_theta = init_theta,
+        init_ei = init_ei,
+        init_lambda = init_lambda,
+        remove_position = remove_position,
+        remove_rotation = remove_rotation,
+        remove_reflection = remove_reflection,
+        remove_size = remove_size,
+        iterations = iterations,
+        burnin = burnin,
+        thin = thin,
+        prior_alpha = prior_alpha,
+        prior_delta = prior_delta,
+        prior_sigma = prior_sigma,
+        sd_ar = sd_ar,
+        sd_theta = sd_theta,
+        sd_lambda = sd_lambda,
+        sd_delta = sd_delta,
+        a_adapt = a_adapt,
+        b_adapt = b_adapt,
+        n_batch = n_batch,
+        acc_target = acc_target
+      )
+    )
+  }
+  if (type_mcmc == 6) {
+    return(
+      mcmc_samp_type6(ydata,
+        model = model,
+        covariates = covariates,
+        reg = reg,
+        init_alpha = init_alpha,
+        init_sigma = init_sigma,
+        init_psi = init_psi,
+        init_delta = init_delta,
+        init_ar = init_ar,
+        init_eta = init_eta,
+        init_theta = init_theta,
+        init_ei = init_ei,
+        init_lambda = init_lambda,
+        remove_position = remove_position,
+        remove_rotation = remove_rotation,
+        remove_reflection = remove_reflection,
+        remove_size = remove_size,
+        iterations = iterations,
+        burnin = burnin,
+        thin = thin,
+        prior_alpha = prior_alpha,
+        prior_delta = prior_delta,
+        prior_sigma = prior_sigma,
+        sd_ar = sd_ar,
+        sd_theta = sd_theta,
+        sd_lambda = sd_lambda,
+        sd_delta = sd_delta,
+        a_adapt = a_adapt,
+        b_adapt = b_adapt,
+        n_batch = n_batch,
+        acc_target = acc_target
+      )
+    )
+  }
+  if (type_mcmc == 7) {
+    return(
+      mcmc_samp_type7(ydata,
+        model = model,
+        covariates = covariates,
+        reg = reg,
+        init_alpha = init_alpha,
+        init_sigma = init_sigma,
+        init_psi = init_psi,
+        init_delta = init_delta,
+        init_ar = init_ar,
+        init_eta = init_eta,
+        init_theta = init_theta,
+        init_ei = init_ei,
+        init_lambda = init_lambda,
+        remove_position = remove_position,
+        remove_rotation = remove_rotation,
+        remove_reflection = remove_reflection,
+        remove_size = remove_size,
+        iterations = iterations,
+        burnin = burnin,
+        thin = thin,
+        prior_alpha = prior_alpha,
+        prior_delta = prior_delta,
+        prior_sigma = prior_sigma,
+        sd_ar = sd_ar,
+        sd_theta = sd_theta,
+        sd_lambda = sd_lambda,
+        sd_delta = sd_delta,
+        a_adapt = a_adapt,
+        b_adapt = b_adapt,
+        n_batch = n_batch,
+        acc_target = acc_target
+      )
+    )
+  }
 }

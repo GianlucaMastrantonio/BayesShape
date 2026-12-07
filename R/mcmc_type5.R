@@ -1,4 +1,4 @@
-mcmc_samp_type4 <- function(
+mcmc_samp_type5 <- function(
   ydata,
   model = c("Norm", "Temp", "Skew"),
   covariates,
@@ -34,6 +34,18 @@ mcmc_samp_type4 <- function(
   # ! fine parametri mcmc
   # )
   # {
+  # MCMC5: copy of mcmc_samp_type4 where every update except Sigma is done
+  # with the missing landmarks integrated out. For each observation i we use
+  # prec_obs[, , i]: Sigma^{-1} if observation i is complete, otherwise the
+  # kp x kp matrix with (Sigma_oo)^{-1} in the observed block and zeros in the
+  # rows/columns of the missing coordinates. With this matrix every Gaussian
+  # quadratic form r' Sigma^{-1} r of version 4 becomes the marginal one
+  # r_o' (Sigma_oo)^{-1} r_o, and the values stored in the missing entries of
+  # ydata (set to 0) never enter the computations.
+  # Sigma is not conjugate under the marginal likelihood: the missing latent
+  # coordinates are imputed immediately before the Sigma update and then
+  # discarded (partially collapsed Gibbs, van Dyk and Park 2008). No other
+  # update may be placed between the imputation and the Sigma update.
   model <- match.arg(model)
 
   iset <- 1
@@ -77,6 +89,24 @@ mcmc_samp_type4 <- function(
     }
   }
 
+  # MCMC5: observed/missing coordinates of vec(U_i) for each observation.
+  # A missing landmark ik removes the coordinates ik and k + ik.
+  obs_landmark <- matrix(TRUE, nrow = k, ncol = n)
+  if (n_miss > 0) {
+    obs_landmark[missing_indices] <- FALSE
+  }
+  k_obs <- colSums(obs_landmark)
+  if (any(k_obs < 2)) {
+    stop("every observation must have at least two observed landmarks")
+  }
+  obs_with_miss <- which(k_obs < k)
+  idx_obs_list <- vector("list", n)
+  idx_miss_list <- vector("list", n)
+  for (iobs in 1:n) {
+    idx_obs_list[[iobs]] <- which(rep(obs_landmark[, iobs], times = p))
+    idx_miss_list[[iobs]] <- which(!rep(obs_landmark[, iobs], times = p))
+  }
+
   # SECTION MCMC OBJ
 
   # ! sigma
@@ -84,6 +114,22 @@ mcmc_samp_type4 <- function(
   sigma_mcmc <- init_sigma
   chol_mcmc <- chol(sigma_mcmc)
   sigma_inv_mcmc <- chol2inv(chol_mcmc)
+# MCMC5: observation-specific (marginal) precision, refreshed after every
+# Sigma update.
+prec_obs <- array(sigma_inv_mcmc, dim = c(k * p, k * p, n))
+update_prec_obs <- function(prec_obs, sigma_mcmc, sigma_inv_mcmc) {
+  for (iobs in 1:n) {
+    if (k_obs[iobs] == k) {
+      prec_obs[, , iobs] <- sigma_inv_mcmc
+    } else {
+      io <- idx_obs_list[[iobs]]
+      prec_obs[, , iobs] <- 0
+      prec_obs[io, io, iobs] <- chol2inv(chol(sigma_mcmc[io, io, drop = FALSE]))
+    }
+  }
+  prec_obs
+}
+prec_obs <- update_prec_obs(prec_obs, sigma_mcmc, sigma_inv_mcmc)
   # ! alpha e cov
   xcov <- model.matrix(reg, data = data.frame(covariates))
   m <- ncol(xcov)
@@ -331,60 +377,15 @@ mcmc_samp_type4 <- function(
 
   # MISS: before the MCMC, initialize missing landmarks
   missing_out <- array(NA, dim = c(n_miss, p, samples_to_save))
+  # MCMC5: copy of the data with the last imputed missing landmarks (output)
+  ydata_out <- ydata
   
 
   ## remove informatioon before MCMC
-  idx_miss_matrix <- matrix(NA, nrow = n_miss, ncol = 2)
-  idx_obs_matrix <- matrix(NA, nrow = n_miss, ncol = k * p - 2)
+  # MCMC5: no imputation of the missing landmarks here; the warm-up updates of
+  # the nuisance parameters use the marginal precision prec_obs.
   for(i_inf in 1:100)
   {
-    if (n_miss > 0) {
-      
-      for (imiss in 1:n_miss)
-      {
-        ik <- missing_indices[imiss, 1]
-        #      iobs <- missing_indices[imiss, 2]
-
-        idx_miss_matrix[imiss, ] <- c(ik, k + ik)
-        idx_obs_matrix[imiss, ] <- setdiff(seq_len(k * p), idx_miss_matrix[imiss, ])
-      }
-      for (test_miss in 1:1) {
-        for (iobs in 1:n) {
-          ytrans_mcmc[, , iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs]
-
-          ytrans_mcmc_no_mean_mat[, iobs] <- c(ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs])
-        }
-
-        for (imiss in seq_len(n_miss)) {
-          ik <- missing_indices[imiss, 1]
-          iobs <- missing_indices[imiss, 2]
-
-          idx_miss <- idx_miss_matrix[imiss, ]
-          idx_obs <- idx_obs_matrix[imiss, ]
-
-          z_obs <- ytrans_mcmc_no_mean_mat[idx_obs, iobs, drop = FALSE]
-
-          Q_mm <- sigma_inv_mcmc[idx_miss, idx_miss, drop = FALSE]
-          Q_mo <- sigma_inv_mcmc[idx_miss, idx_obs, drop = FALSE]
-
-          cond_var <- chol2inv(chol(Q_mm))
-          cond_mean <- -cond_var %*% Q_mo %*% z_obs
-
-          z_miss <- as.numeric(cond_mean + t(chol(cond_var)) %*% rnorm(2))
-
-          u_vec <- c(xalpha_mcmc[, , iobs] + psi_delta_mcmc[, , iobs])
-          u_vec[idx_miss] <- u_vec[idx_miss] + z_miss
-
-          u_mat <- matrix(u_vec, nrow = k, ncol = p)
-
-          y_row <- lambda_mcmc[1, iobs] * u_mat[ik, , drop = FALSE] %*% eimat_mcmc[, , iobs] %*% t(rmat_mcmc[, , iobs]) + matrix(eta_mcmc[, iobs], nrow = 1)
-
-          ydata[ik, , iobs] <- as.numeric(y_row)
-          ytrans_mcmc[, , iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs]
-          ytrans_mcmc_no_mean_mat[, iobs] <- c(ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs])
-        }
-      }
-    }
       # SECTION remove information
       # per i calcoli del tipo R otime S^{-1} è util partizionare la matrice di precision
       s11[] <- sigma_inv_mcmc[1:k, 1:k]
@@ -403,18 +404,18 @@ mcmc_samp_type4 <- function(
           d_re[2, 1:k] <- rmat_mcmc[2, 1, iobs] * eimat_mcmc[1, 1, iobs]
           d_re[2, (k + 1):(k * p)] <- rmat_mcmc[2, 2, iobs] * eimat_mcmc[2, 2, iobs]
 
-          var_post_eta[] <- d_re %*% sigma_inv_mcmc %*% t(d_re) / lambda_mcmc[1, iobs]^2
+          var_post_eta[] <- d_re %*% prec_obs[, , iobs] %*% t(d_re) / lambda_mcmc[1, iobs]^2
           var_post_eta[] <- (var_post_eta + t(var_post_eta)) / 2
           var_post_eta[] <- chol2inv(chol(var_post_eta))
 
-          mean_post_eta[] <- var_post_eta %*% d_re %*% sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
+          mean_post_eta[] <- var_post_eta %*% d_re %*% prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
 
 
           if (TRUE == FALSE) {
             vv <- solve(t(d_eta) %*% t(kronecker(eimat_mcmc[, , iobs], diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% sigma_inv_mcmc %*% (kronecker(t(eimat_mcmc[, , iobs]), diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% d_eta / lambda_mcmc[1, iobs]^2)
             var_post_eta <- (var_post_eta + t(var_post_eta)) / 2
 
-            mm <- vv %*% t(d_eta) %*% t(kronecker(eimat_mcmc[, , iobs], diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
+            mm <- vv %*% t(d_eta) %*% t(kronecker(eimat_mcmc[, , iobs], diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
             if (!isTRUE(all.equal(var_post_eta, vv, tolerance = 1e-8))) {
               stop("var_post_eta and vv are not equal")
             }
@@ -454,11 +455,11 @@ mcmc_samp_type4 <- function(
             d_re[2, 1:k] <- rmat_prop[2, 1] * eimat_prop[1, 1]
             d_re[2, (k + 1):(k * p)] <- rmat_prop[2, 2] * eimat_prop[2, 2]
 
-            var_post_eta[] <- d_re %*% sigma_inv_mcmc %*% t(d_re) / lambda_mcmc[1, iobs]^2
+            var_post_eta[] <- d_re %*% prec_obs[, , iobs] %*% t(d_re) / lambda_mcmc[1, iobs]^2
             var_post_eta[] <- (var_post_eta + t(var_post_eta)) / 2
             var_post_eta[] <- chol2inv(chol(var_post_eta))
 
-            mean_post_eta[] <- var_post_eta %*% d_re %*% sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
+            mean_post_eta[] <- var_post_eta %*% d_re %*% prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
             eta_mcmc_prop <- as.numeric(mean_post_eta + t(chol(var_post_eta)) %*% rnorm(2))
             dens_fc_eta_prop <- mvtnorm::dmvnorm(eta_mcmc_prop, mean = as.numeric(mean_post_eta), sigma = var_post_eta, log = TRUE)
 
@@ -468,11 +469,11 @@ mcmc_samp_type4 <- function(
 
             # adesso calcolo la verosimiglianza
             ytrans_mcmc_no_mean_mat[, iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
-            like_mcmc <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
+            like_mcmc <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
 
 
             ytrans_mcmc_no_mean_mat_prop[, 1] <- (ydata[, , iobs] - eta_mat_prop) %*% rmat_prop %*% eimat_prop / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
-            like_mcmc_prop <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat_prop)
+            like_mcmc_prop <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat_prop)
 
 
             mh_ratio <- as.numeric((like_mcmc_prop + dens_fc_eta_mcmc) - (like_mcmc + dens_fc_eta_prop))
@@ -508,8 +509,8 @@ mcmc_samp_type4 <- function(
           ytrans_mcmc_no_mean_mat[, iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
 
           mh_ratio <- 0.0
-          mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat_prop)
-          mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
+          mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat_prop)
+          mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
           mh_ratio <- as.numeric(mh_ratio)
           alpha_theta[1, iobs] <- alpha_theta[1, iobs] + min(1, exp(mh_ratio))
 
@@ -547,10 +548,10 @@ mcmc_samp_type4 <- function(
             ytrans_mcmc_no_mean_mat[, iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
 
             mh_ratio <- 0.0
-            mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat_prop)
-            mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
-            mh_ratio <- mh_ratio + (-k * p) * log(lambda_prop) - (-k * p) * log(lambda_mcmc[1, iobs])
-            # mh_ratio <- mh_ratio + (-k * p) * log(lambda_prop) - (-k * p) * log(lambda_mcmc[1, iobs])
+            mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat_prop)
+            mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
+            mh_ratio <- mh_ratio + (-k_obs[iobs] * p) * log(lambda_prop) - (-k_obs[iobs] * p) * log(lambda_mcmc[1, iobs])
+            # mh_ratio <- mh_ratio + (-k_obs[iobs] * p) * log(lambda_prop) - (-k_obs[iobs] * p) * log(lambda_mcmc[1, iobs])
             mh_ratio <- as.numeric(mh_ratio)
           } else {
             mh_ratio <- -Inf
@@ -587,6 +588,11 @@ mcmc_samp_type4 <- function(
   alpha_delta[,] <- 0
   alpha_ar[,] <- 0
 
+  # MCMC5: latent values of the missing coordinates (last imputation)
+  u_miss_mcmc <- vector("list", n)
+  for (iobs in obs_with_miss) {
+    u_miss_mcmc[[iobs]] <- rep(0, length(idx_miss_list[[iobs]]))
+  }
   lower_w  <- rep(0, k*p) 
   upper_w <- rep(Inf, k * p)
   cat("Starting MCMC sampling...\n")
@@ -598,44 +604,9 @@ mcmc_samp_type4 <- function(
       if (iter_sum %% 50 == 0) {
         cat("Iteration", iter_sum, "of", iterations, "\n")
       }
-      # missing
-      if (n_miss > 0) {
-        for (iobs in 1:n) {
-          ytrans_mcmc[, , iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs]
-
-          ytrans_mcmc_no_mean_mat[, iobs] <- c(ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs])
-        }
-
-        for (imiss in seq_len(n_miss)) {
-          ik <- missing_indices[imiss, 1]
-          iobs <- missing_indices[imiss, 2]
-
-          idx_miss <- idx_miss_matrix[imiss, ]
-          idx_obs <- idx_obs_matrix[imiss, ]
-
-          z_obs <- ytrans_mcmc_no_mean_mat[idx_obs, iobs, drop = FALSE]
-
-          Q_mm <- sigma_inv_mcmc[idx_miss, idx_miss, drop = FALSE]
-          Q_mo <- sigma_inv_mcmc[idx_miss, idx_obs, drop = FALSE]
-
-          cond_var <- chol2inv(chol(Q_mm))
-          cond_mean <- -cond_var %*% Q_mo %*% z_obs
-
-          z_miss <- as.numeric(cond_mean + t(chol(cond_var)) %*% rnorm(2))
-
-          u_vec <- c(xalpha_mcmc[, , iobs] + psi_delta_mcmc[, , iobs])
-          u_vec[idx_miss] <- u_vec[idx_miss] + z_miss
-
-          u_mat <- matrix(u_vec, nrow = k, ncol = p)
-
-          y_row <- lambda_mcmc[1, iobs] * u_mat[ik, , drop = FALSE] %*% eimat_mcmc[, , iobs] %*% t(rmat_mcmc[, , iobs]) + matrix(eta_mcmc[, iobs], nrow = 1)
-
-          ydata[ik, , iobs] <- as.numeric(y_row)
-          ytrans_mcmc[, , iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs]
-          ytrans_mcmc_no_mean_mat[, iobs] <- c(ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs])
-        }
-      }
-
+      # MCMC5: the missing landmarks are no longer imputed in the data space at
+      # the start of the iteration (this is what kept the chain in local
+      # modes); they are imputed in the latent space only for Sigma, below.
 
       for (iobs in 1:n)
       {
@@ -675,11 +646,12 @@ mcmc_samp_type4 <- function(
         mean_post_alpha_delta[] <- var_alpha_delta %*% mean_alpha_delta
 
 
-        upd <- update_alpha_delta_structured_cpp(
+        # MCMC5: observation-specific marginal precision
+        upd <- update_alpha_delta_structured_miss_cpp(
           xcov = xcov,
           psi = psi_mcmc,
           ytrans = ytrans_mcmc,
-          sigma_inv = sigma_inv_mcmc,
+          prec_obs = prec_obs,
           h_post = mean_post_alpha_delta,
           Q_post = var_post_alpha_delta
         )
@@ -714,8 +686,9 @@ mcmc_samp_type4 <- function(
         mean_post_alpha[] <- var_post_alpha %*% mean_alpha_delta[1:(k * p * m)]
         for(iobs in 1:n)
         {
-          var_post_alpha[] <- var_post_alpha + t(xcov_ext[, , iobs]) %*% sigma_inv_mcmc %*% xcov_ext[, , iobs]
-          mean_post_alpha[] <- mean_post_alpha + t(xcov_ext[, , iobs]) %*% sigma_inv_mcmc %*% matrix(ytrans_mcmc[, , iobs] - sign_delta_mcmc * w_mcmc[, , iobs], ncol = 1)
+          # MCMC5: marginal precision
+          var_post_alpha[] <- var_post_alpha + t(xcov_ext[, , iobs]) %*% prec_obs[, , iobs] %*% xcov_ext[, , iobs]
+          mean_post_alpha[] <- mean_post_alpha + t(xcov_ext[, , iobs]) %*% prec_obs[, , iobs] %*% matrix(ytrans_mcmc[, , iobs] - sign_delta_mcmc * w_mcmc[, , iobs], ncol = 1)
         }
         alpha_mcmc[] <- sample_from_param_fullcond_norm(mean_post_alpha, var_post_alpha)
         for (iobs in 1:n) {
@@ -734,6 +707,22 @@ mcmc_samp_type4 <- function(
       for (iobs in 1:n)
       {
         ytrans_mcmc_no_mean[, , iobs] <- ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
+        # MCMC5: impute the missing latent residuals from their conditional
+        # given the observed ones (current Sigma), jointly for all missing
+        # landmarks of iobs. They are used only for this Sigma update. This
+        # must stay immediately before the Sigma draw.
+        if (k_obs[iobs] < k) {
+          im <- idx_miss_list[[iobs]]
+          io <- idx_obs_list[[iobs]]
+          z_vec <- c(ytrans_mcmc_no_mean[, , iobs])
+          Q_mm <- sigma_inv_mcmc[im, im, drop = FALSE]
+          chol_Q_mm <- chol(Q_mm)
+          cond_mean <- -backsolve(chol_Q_mm, forwardsolve(t(chol_Q_mm), sigma_inv_mcmc[im, io, drop = FALSE] %*% z_vec[io]))
+          z_vec[im] <- as.numeric(cond_mean + backsolve(chol_Q_mm, rnorm(length(im))))
+          ytrans_mcmc_no_mean[, , iobs] <- z_vec
+          # latent value of the missing coordinates, kept only for the output
+          u_miss_mcmc[[iobs]] <- z_vec[im] + c(xalpha_mcmc[, , iobs] + psi_delta_mcmc[, , iobs])[im]
+        }
 
         nu_post <- nu_post + 1
         s_post[] <- s_post + matrix(ytrans_mcmc_no_mean[, , iobs], ncol = 1) %*% matrix(ytrans_mcmc_no_mean[, , iobs], nrow = 1)
@@ -743,6 +732,8 @@ mcmc_samp_type4 <- function(
       sigma_mcmc <- LaplacesDemon::rinvwishart(nu_post, s_post)
       chol_mcmc <- chol(sigma_mcmc)
       sigma_inv_mcmc <- chol2inv(chol_mcmc)
+      # MCMC5: refresh the marginal precisions
+      prec_obs <- update_prec_obs(prec_obs, sigma_mcmc, sigma_inv_mcmc)
 
       
       if (model == "Skew") {
@@ -756,14 +747,16 @@ mcmc_samp_type4 <- function(
           
           # updata w
           y_skew[] <- ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs]
-          var_post_psi[] <- sigma_inv_mcmc * tcrossprod(c(sign_delta_mcmc))
+          # MCMC5: marginal precision; for missing coordinates only the
+          # half-normal prior of w remains.
+          var_post_psi[] <- prec_obs[, , iobs] * tcrossprod(c(sign_delta_mcmc))
           diag(var_post_psi) <- diag(var_post_psi) + c(1 / delta_mcmc)^2
           # diag(var_post_psi) <- diag(var_post_psi) + 1
 
           prec_post_psi[] <- var_post_psi
           var_post_psi <- chol2inv(chol(var_post_psi))
 
-          mean_post_psi[] <- var_post_psi %*% (c(sign_delta_mcmc) * (sigma_inv_mcmc %*% y_skew))
+          mean_post_psi[] <- var_post_psi %*% (c(sign_delta_mcmc) * (prec_obs[, , iobs] %*% y_skew))
           #w_mcmc[, , iobs] <- sample_psi_gibbs_cpp(
           #  psi_i = w_mcmc[, , iobs],
           #  mean_post_psi = as.numeric(mean_post_psi),
@@ -843,12 +836,14 @@ mcmc_samp_type4 <- function(
             
 
             if (sign_prop != sign_delta_mcmc[ik, ip]) {
-              cond_prec <- sigma_inv_mcmc[ikp, ikp]
-              cond_var <- 1 / cond_prec
-
               for (iobs in 1:n)
               {
-                cond_mean_app <- cond_var * (sigma_inv_mcmc[ikp, ] %*% c(ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - sign_delta_mcmc * w_mcmc[, , iobs]) - sigma_inv_mcmc[ikp, ikp] * (ytrans_mcmc[ik, ip, iobs] - xalpha_mcmc[ik, ip, iobs] - sign_delta_mcmc[ik, ip] * w_mcmc[ik, ip, iobs]))
+                # MCMC5: conditional of coordinate ikp given the other
+                # observed coordinates; skipped if ikp is missing in iobs.
+                cond_prec <- prec_obs[ikp, ikp, iobs]
+                if (cond_prec == 0) next
+                cond_var <- 1 / cond_prec
+                cond_mean_app <- cond_var * (prec_obs[ikp, , iobs] %*% c(ytrans_mcmc[, , iobs] - xalpha_mcmc[, , iobs] - sign_delta_mcmc * w_mcmc[, , iobs]) - prec_obs[ikp, ikp, iobs] * (ytrans_mcmc[ik, ip, iobs] - xalpha_mcmc[ik, ip, iobs] - sign_delta_mcmc[ik, ip] * w_mcmc[ik, ip, iobs]))
 
                 cond_mean_prop <- xalpha_mcmc[ik, ip, iobs] + sign_prop * w_mcmc[ik, ip, iobs] - cond_mean_app
                 cond_mean_mcmc <- xalpha_mcmc[ik, ip, iobs] + sign_delta_mcmc[ik, ip] * w_mcmc[ik, ip, iobs] - cond_mean_app
@@ -892,7 +887,11 @@ mcmc_samp_type4 <- function(
         }
         # For each observation, this is Sigma^{-1} times the full residual vector.
         # It is updated cheaply after each component-wise AR trajectory is sampled.
-        prec_times_obs <- sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat
+        # MCMC5: observation-specific marginal precision.
+        prec_times_obs <- ytrans_mcmc_no_mean_mat
+        for (iobs in 1:n) {
+          prec_times_obs[, iobs] <- prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs]
+        }
 
 
         for (ip in 1:p) {
@@ -957,7 +956,9 @@ mcmc_samp_type4 <- function(
             rho <- ar_mcmc[ik, ip]
 
             delta_j <- delta_mcmc[ik, ip]
-            prec_jj <- sigma_inv_mcmc[ikp, ikp]
+            # MCMC5: prec_jj is a vector over time; it is 0 when coordinate
+            # ikp of observation i is missing (no likelihood information).
+            prec_jj <- prec_obs[ikp, ikp, ]
             sign_delta_j <- sign(delta_j)
             delta_abs_j <- abs(delta_j)
             # Observation precision for this AR trajectory:
@@ -980,15 +981,11 @@ mcmc_samp_type4 <- function(
             # cross_term removes the direct contribution of coordinate j.
             cross_term <- prec_times_obs[ikp, ] - prec_jj * ytrans_mcmc_no_mean_mat[ikp, ]
 
-            # questa è lamedia condiuzionatas
-            y_cond_mean_without_psi <- xalpha_mcmc[ik, ip, ] - cross_term / prec_jj
-
-            # Effective response for psi_j across observations.
-            z_ar <- ytrans_mcmc[ik, ip, ] - y_cond_mean_without_psi
-
-            # Linear term h in the Gaussian full conditional:
-            # Q_post psi = h + noise.
-            mean_ar_post[] <- sign_delta_j * z_ar * prec_jj
+            # MCMC5: same linear term as version 4, written without dividing
+            # by prec_jj (which is 0 for missing coordinates):
+            # prec_jj * z_ar = prec_jj * (y - xalpha) + cross_term.
+            # For a missing coordinate both terms are 0, so h = 0.
+            mean_ar_post[] <- sign_delta_j * (prec_jj * (ytrans_mcmc[ik, ip, ] - xalpha_mcmc[ik, ip, ]) + cross_term)
 
             chol_Q <- Matrix::Cholesky(var_ar_post, LDL = FALSE, perm = FALSE)
 
@@ -1011,7 +1008,8 @@ mcmc_samp_type4 <- function(
             ytrans_mcmc_no_mean_mat[ikp, ] <- new_res
 
             # Update Sigma^{-1} residuals without recomputing the full product.
-            prec_times_obs <- prec_times_obs + sigma_inv_mcmc[, ikp, drop = FALSE] %*% matrix(diff_res, nrow = 1)
+            # MCMC5: column ikp of each observation-specific precision.
+            prec_times_obs <- prec_times_obs + sweep(prec_obs[, ikp, ], 2, diff_res, "*")
           }
         }
         # ar
@@ -1067,18 +1065,18 @@ mcmc_samp_type4 <- function(
           d_re[2, 1:k] <- rmat_mcmc[2, 1, iobs] * eimat_mcmc[1, 1, iobs]
           d_re[2, (k + 1):(k * p)] <- rmat_mcmc[2, 2, iobs] * eimat_mcmc[2, 2, iobs]
 
-          var_post_eta[] <- d_re %*% sigma_inv_mcmc %*% t(d_re) / lambda_mcmc[1, iobs]^2
+          var_post_eta[] <- d_re %*% prec_obs[, , iobs] %*% t(d_re) / lambda_mcmc[1, iobs]^2
           var_post_eta[] <- (var_post_eta + t(var_post_eta)) / 2
           var_post_eta[] <- chol2inv(chol(var_post_eta))
 
-          mean_post_eta[] <- var_post_eta %*% d_re %*% sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
+          mean_post_eta[] <- var_post_eta %*% d_re %*% prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
 
 
           if (TRUE == FALSE) {
             vv <- solve(t(d_eta) %*% t(kronecker(eimat_mcmc[, , iobs], diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% sigma_inv_mcmc %*% (kronecker(t(eimat_mcmc[, , iobs]), diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% d_eta / lambda_mcmc[1, iobs]^2)
             var_post_eta <- (var_post_eta + t(var_post_eta)) / 2
 
-            mm <- vv %*% t(d_eta) %*% t(kronecker(eimat_mcmc[, , iobs], diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
+            mm <- vv %*% t(d_eta) %*% t(kronecker(eimat_mcmc[, , iobs], diag(k)) %*% kronecker(t(rmat_mcmc[, , iobs]), diag(k))) %*% prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
             if (!isTRUE(all.equal(var_post_eta, vv, tolerance = 1e-8))) {
               stop("var_post_eta and vv are not equal")
             }
@@ -1118,11 +1116,11 @@ mcmc_samp_type4 <- function(
             d_re[2, 1:k] <- rmat_prop[2, 1] * eimat_prop[1, 1]
             d_re[2, (k + 1):(k * p)] <- rmat_prop[2, 2] * eimat_prop[2, 2]
 
-            var_post_eta[] <- d_re %*% sigma_inv_mcmc %*% t(d_re) / lambda_mcmc[1, iobs]^2
+            var_post_eta[] <- d_re %*% prec_obs[, , iobs] %*% t(d_re) / lambda_mcmc[1, iobs]^2
             var_post_eta[] <- (var_post_eta + t(var_post_eta)) / 2
             var_post_eta[] <- chol2inv(chol(var_post_eta))
 
-            mean_post_eta[] <- var_post_eta %*% d_re %*% sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
+            mean_post_eta[] <- var_post_eta %*% d_re %*% prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = FALSE] / lambda_mcmc[1, iobs]
             eta_mcmc_prop <- as.numeric(mean_post_eta + t(chol(var_post_eta)) %*% rnorm(2))
             dens_fc_eta_prop <- mvtnorm::dmvnorm(eta_mcmc_prop, mean = as.numeric(mean_post_eta), sigma = var_post_eta, log = TRUE)
 
@@ -1132,11 +1130,11 @@ mcmc_samp_type4 <- function(
 
             # adesso calcolo la verosimiglianza
             ytrans_mcmc_no_mean_mat[, iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
-            like_mcmc <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
+            like_mcmc <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
 
 
             ytrans_mcmc_no_mean_mat_prop[, 1] <- (ydata[, , iobs] - eta_mat_prop) %*% rmat_prop %*% eimat_prop / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
-            like_mcmc_prop <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat_prop)
+            like_mcmc_prop <- -0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat_prop)
 
 
             mh_ratio <- as.numeric((like_mcmc_prop + dens_fc_eta_mcmc) - (like_mcmc + dens_fc_eta_prop))
@@ -1172,8 +1170,8 @@ mcmc_samp_type4 <- function(
           ytrans_mcmc_no_mean_mat[, iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
 
           mh_ratio <- 0.0
-          mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat_prop)
-          mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
+          mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat_prop)
+          mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
           mh_ratio <- as.numeric(mh_ratio)
           alpha_theta[1, iobs] <- alpha_theta[1, iobs] + min(1, exp(mh_ratio))
 
@@ -1211,10 +1209,10 @@ mcmc_samp_type4 <- function(
             ytrans_mcmc_no_mean_mat[, iobs] <- (ydata[, , iobs] - eta_mat_mcmc[, , iobs]) %*% rmat_mcmc[, , iobs] %*% eimat_mcmc[, , iobs] / lambda_mcmc[1, iobs] - xalpha_mcmc[, , iobs] - psi_delta_mcmc[, , iobs]
 
             mh_ratio <- 0.0
-            mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat_prop)
-            mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], sigma_inv_mcmc %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
-           mh_ratio <- mh_ratio + (-k * p) * log(lambda_prop) - (-k * p) * log(lambda_mcmc[1, iobs])
-             #mh_ratio <- mh_ratio + (-k * p) * log(lambda_prop) - (-k * p) * log(lambda_mcmc[1, iobs])
+            mh_ratio <- mh_ratio - 0.5 * crossprod(ytrans_mcmc_no_mean_mat_prop, prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat_prop)
+            mh_ratio <- mh_ratio + 0.5 * crossprod(ytrans_mcmc_no_mean_mat[, iobs, drop = F], prec_obs[, , iobs] %*% ytrans_mcmc_no_mean_mat[, iobs, drop = F])
+            mh_ratio <- mh_ratio + (-k_obs[iobs] * p) * log(lambda_prop) - (-k_obs[iobs] * p) * log(lambda_mcmc[1, iobs])
+            # mh_ratio <- mh_ratio + (-k_obs[iobs] * p) * log(lambda_prop) - (-k_obs[iobs] * p) * log(lambda_mcmc[1, iobs])
             mh_ratio <- as.numeric(mh_ratio)
           } else {
             mh_ratio <- -Inf
@@ -1248,13 +1246,22 @@ mcmc_samp_type4 <- function(
     }
     thin_or_burnin <- thin
 
+    # MCMC5: missing landmarks mapped back to the data space with the current
+    # transformation, y = lambda u E R' + eta (output only).
     if (n_miss > 0) {
+      for (iobs in obs_with_miss) {
+        u_vec <- rep(0, k * p)
+        u_vec[idx_miss_list[[iobs]]] <- u_miss_mcmc[[iobs]]
+        u_mat <- matrix(u_vec, nrow = k, ncol = p)
+        y_mat <- lambda_mcmc[1, iobs] * u_mat %*% eimat_mcmc[, , iobs] %*% t(rmat_mcmc[, , iobs]) + matrix(eta_mcmc[, iobs], nrow = k, ncol = p, byrow = TRUE)
+        ydata_out[!obs_landmark[, iobs], , iobs] <- y_mat[!obs_landmark[, iobs], ]
+      }
       for (imiss in 1:n_miss)
       {
         ik <- missing_indices[imiss, 1]
         iobs <- missing_indices[imiss, 2]
 
-        missing_out[imiss, , imcmc] <- ydata[ik, , iobs]
+        missing_out[imiss, , imcmc] <- ydata_out[ik, , iobs]
       }
     }
 
@@ -1313,7 +1320,7 @@ mcmc_samp_type4 <- function(
   )
 
   ret_model <- list(
-    ydata = ydata,
+    ydata = ydata_out,
     model = model,
     covariates = covariates,
     reg = reg,

@@ -563,8 +563,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     delta_id <- array(NA, dim = c(k, p, n, nsim))
     delta_id_alt <- delta_id
 
+    delta_norm_id <- array(NA, dim = c(k, n, nsim))
+    delta_norm_id_alt <- delta_norm_id
+
     ar_id <- array(NA, dim = c(k, p, nsim))
     ar_id_alt <- ar_id
+
+    ar_mean_id <- array(NA, dim = c(k, nsim))
+    ar_mean_id_alt <- ar_mean_id
 
     sigma_id <- NULL
     sigma_id_alt <- NULL
@@ -635,8 +641,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     delta_id <- NULL
     delta_id_alt <- NULL
 
+    delta_norm_id <- NULL
+    delta_norm_id_alt <- NULL
+
     ar_id <- NULL
     ar_id_alt <- NULL
+
+    ar_mean_id <- NULL
+    ar_mean_id_alt <- NULL
   }
 
 
@@ -678,10 +690,20 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
       xalpha_id[, , h_set, ] <- round(ret$par, approx_dec)
       xalpha_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
 
-      par <- array(model_out$parameters$delta, dim = c(k * p, nsim))
-      ret <- identify_diagonal_obj_wrong(par, ident = obj_for_ident, iobs = iobs, k = k, p = p, nsim = nsim)
-      delta_id[, , h_set, ] <- round(ret$par, approx_dec)
-      delta_id_alt[, , h_set, ] <- round(ret$par_alt, approx_dec)
+      # delta: diagonal loading along its own latent axes, not a configuration.
+      # Only the scale (and, for Skew, the sign of axis 2 under reflection) is removed.
+      # delta_norm: per-landmark norm, invariant also to the orientation of the latent axes
+      for (isim in 1:nsim)
+      {
+        delta_s <- model_out$parameters$delta[, , isim] / obj_for_ident$ret_id$size[iobs, isim]
+        if (model == "Skew") {
+          delta_s[, 2] <- delta_s[, 2] * obj_for_ident$ret_id$ref[iobs, isim]
+        }
+        delta_id[, , h_set, isim] <- round(delta_s, approx_dec)
+        delta_id_alt[, , h_set, isim] <- round(delta_s / obj_for_ident$ret_id_alt$size[iobs, isim], approx_dec)
+        delta_norm_id[, h_set, isim] <- round(sqrt(rowSums(delta_s^2)), approx_dec)
+        delta_norm_id_alt[, h_set, isim] <- round(sqrt(rowSums(delta_s^2)) / obj_for_ident$ret_id_alt$size[iobs, isim], approx_dec)
+      }
 
       # mean_norm
       # par <- model_out$transformed_parameters$mean_norm[, , iobs, ]
@@ -726,6 +748,9 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
          # ! da controllare  ma a me sembra che questo apraemtro sia empre identificabile
          ar_id[, ,   ] <- model_out$parameters$ar[, ,   ]
          ar_id_alt[, ,   ] <- model_out$parameters$ar[, ,   ]
+         # ar_mean: per-landmark mean over the two axes, invariant also to the orientation of the latent axes
+         ar_mean_id[, ] <- (model_out$parameters$ar[, 1, ] + model_out$parameters$ar[, 2, ]) / 2
+         ar_mean_id_alt[, ] <- ar_mean_id
       }
     }
     if (model == "Skew") {
@@ -804,6 +829,7 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     # mean_norm_id = mean_norm_id,
     mean_skew_id = mean_skew_id,
     delta_id = delta_id,
+    delta_norm_id = delta_norm_id,
     sigma_id = sigma_id,
     delta_mat_id = delta_mat_id,
     # var_ar_id = var_ar_id,
@@ -811,7 +837,8 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     var_skew_id = var_skew_id,
     var_marg_time_id = var_marg_time_id,
     var_cond_ar_id = var_cond_ar_id,
-    ar_id = ar_id
+    ar_id = ar_id,
+    ar_mean_id = ar_mean_id
   )
   ret_id_alt <- list(
     alpha_id = alpha_id_alt,
@@ -822,6 +849,7 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     # mean_norm_id = mean_norm_id_alt,
     mean_skew_id = mean_skew_id_alt,
     delta_id = delta_id_alt,
+    delta_norm_id = delta_norm_id_alt,
     sigma_id = sigma_id_alt,
     delta_mat_id = delta_mat_id_alt,
     #  var_ar_id = var_ar_id_alt,
@@ -829,7 +857,8 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     var_skew_id = var_skew_id_alt,
     var_marg_time_id = var_marg_time_id_alt,
     var_cond_ar_id = var_cond_ar_id_alt,
-    ar_id = ar_id_alt
+    ar_id = ar_id_alt,
+    ar_mean_id = ar_mean_id_alt
   )
 
   if (which_save == "all") {

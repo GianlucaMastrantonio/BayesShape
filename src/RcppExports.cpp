@@ -39,6 +39,36 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// sample_psi_gibbs_v7_cpp
+arma::mat sample_psi_gibbs_v7_cpp(const arma::mat& psi_i, const arma::vec& mean_post_psi, const arma::mat& prec_post_psi, int n_gibbs);
+RcppExport SEXP _BayesShape_sample_psi_gibbs_v7_cpp(SEXP psi_iSEXP, SEXP mean_post_psiSEXP, SEXP prec_post_psiSEXP, SEXP n_gibbsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type psi_i(psi_iSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type mean_post_psi(mean_post_psiSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type prec_post_psi(prec_post_psiSEXP);
+    Rcpp::traits::input_parameter< int >::type n_gibbs(n_gibbsSEXP);
+    rcpp_result_gen = Rcpp::wrap(sample_psi_gibbs_v7_cpp(psi_i, mean_post_psi, prec_post_psi, n_gibbs));
+    return rcpp_result_gen;
+END_RCPP
+}
+// update_alpha_delta_structured_miss_cpp
+List update_alpha_delta_structured_miss_cpp(const arma::mat& xcov, const arma::cube& psi, const arma::cube& ytrans, const arma::cube& prec_obs, arma::mat h_post, arma::mat Q_post);
+RcppExport SEXP _BayesShape_update_alpha_delta_structured_miss_cpp(SEXP xcovSEXP, SEXP psiSEXP, SEXP ytransSEXP, SEXP prec_obsSEXP, SEXP h_postSEXP, SEXP Q_postSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type xcov(xcovSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type psi(psiSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type ytrans(ytransSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type prec_obs(prec_obsSEXP);
+    Rcpp::traits::input_parameter< arma::mat >::type h_post(h_postSEXP);
+    Rcpp::traits::input_parameter< arma::mat >::type Q_post(Q_postSEXP);
+    rcpp_result_gen = Rcpp::wrap(update_alpha_delta_structured_miss_cpp(xcov, psi, ytrans, prec_obs, h_post, Q_post));
+    return rcpp_result_gen;
+END_RCPP
+}
 // update_alpha_delta_structured_cpp
 List update_alpha_delta_structured_cpp(const arma::mat& xcov, const arma::cube& psi, const arma::cube& ytrans, const arma::mat& sigma_inv, arma::mat h_post, arma::mat Q_post);
 RcppExport SEXP _BayesShape_update_alpha_delta_structured_cpp(SEXP xcovSEXP, SEXP psiSEXP, SEXP ytransSEXP, SEXP sigma_invSEXP, SEXP h_postSEXP, SEXP Q_postSEXP) {
@@ -59,6 +89,8 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_BayesShape_sample_psi_gibbs_cpp", (DL_FUNC) &_BayesShape_sample_psi_gibbs_cpp, 4},
     {"_BayesShape_sample_psi_gibbs_cpp_new", (DL_FUNC) &_BayesShape_sample_psi_gibbs_cpp_new, 4},
+    {"_BayesShape_sample_psi_gibbs_v7_cpp", (DL_FUNC) &_BayesShape_sample_psi_gibbs_v7_cpp, 4},
+    {"_BayesShape_update_alpha_delta_structured_miss_cpp", (DL_FUNC) &_BayesShape_update_alpha_delta_structured_miss_cpp, 6},
     {"_BayesShape_update_alpha_delta_structured_cpp", (DL_FUNC) &_BayesShape_update_alpha_delta_structured_cpp, 6},
     {NULL, NULL, 0}
 };
