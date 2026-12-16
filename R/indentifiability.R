@@ -24,7 +24,7 @@
 #'
 #' @keywords internal
 
-compute_ident_par <- function(obj_to_ident, k_loc, k_rot, p_rot, k_ref, remove_loc, remove_rot, remove_ref, remove_size) {
+compute_ident_par <- function(obj_to_ident, k_loc, k_rot, p_rot, k_ref, remove_loc, remove_rot, remove_ref, remove_size, ref_angle = 0) {
   dims <- dim(obj_to_ident)
   k <- dims[1]
   p <- dims[2]
@@ -80,6 +80,14 @@ compute_ident_par <- function(obj_to_ident, k_loc, k_rot, p_rot, k_ref, remove_l
     #  obj_to_ident[k_rot, p_rot, iobs, isim] <- 0.0
     }
   }
+  # IDENT 2026-12-07: discrete quadrant for the pi/2 equivalences of delta and ar (Skew/Temp, rotation removed).
+  # rot_disc = q, with q = round((rot - ref_angle) / (pi/2)); the canonical baseline angle rot - q*pi/2 lies in
+  # (ref_angle - pi/4, ref_angle + pi/4]. ref_angle changes only the labels of the axes (multiples of pi/2).
+  rot_disc <- array(0, dim = c(n, nsim))
+  if (remove_rot == T) {
+    rot_disc[, ] <- round((rot - ref_angle) / (pi / 2))
+  }
+
   # iobs <- 4
   # isim <- 3
 
@@ -203,7 +211,7 @@ compute_ident_par <- function(obj_to_ident, k_loc, k_rot, p_rot, k_ref, remove_l
     }
   }
 
-  ret_id <- list(loc = loc, rot = rot, ref = ref, size = size, obj_to_ident = obj_to_ident)
+  ret_id <- list(loc = loc, rot = rot, ref = ref, size = size, obj_to_ident = obj_to_ident, rot_disc = rot_disc) # IDENT 2026-12-07: rot_disc added
   ret_id_alt <- list(loc = loc_alt, rot = rot_alt, ref = ref_alt, size = size_alt, obj_to_ident = obj_to_ident_alt)
 
   # par <- list(type = type, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref)
@@ -239,12 +247,13 @@ compute_ident_par <- function(obj_to_ident, k_loc, k_rot, p_rot, k_ref, remove_l
 #' }
 #'
 #' @export
-obj_for_identification <- function(model_out, type = c("Group_level", "Ith_Mean", "Xalpha", "XalphaDeltaPsi"), k_loc, k_rot, p_rot, k_ref, remove_loc, remove_rot, remove_ref, remove_size) {
+obj_for_identification <- function(model_out, type = c("Group_level", "Ith_Mean", "Xalpha", "XalphaDeltaPsi"), k_loc, k_rot, p_rot, k_ref, remove_loc, remove_rot, remove_ref, remove_size, ref_angle = 0) {
   #
   type <- match.arg(type)
   ks <- c(k_loc, k_rot, k_ref)
-  if (p_rot != 1 & p_rot != 2) {
-    stop("p_rot must be equal to 1 or 2")
+  # IDENT 2026-12-07: p_rot = 1 is not handled correctly (rotation angle and reflection axis assume p_rot = 2)
+  if (p_rot != 2) {
+    stop("p_rot must be equal to 2 (p_rot = 1 is not implemented correctly)")
   }
   if (length(unique(ks)) != length(ks)) {
     stop("k_loc, k_rot,  k_ref  must all be different")
@@ -307,8 +316,8 @@ obj_for_identification <- function(model_out, type = c("Group_level", "Ith_Mean"
     obj_to_ident <- model_out$transformed_parameters$xalpha_psidelta
   }
   
-  ret_func <- compute_ident_par(obj_to_ident = obj_to_ident, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref, remove_loc = remove_loc, remove_rot = remove_rot, remove_ref = remove_ref, remove_size = remove_size)
-  par <- list(type = type, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref)
+  ret_func <- compute_ident_par(obj_to_ident = obj_to_ident, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref, remove_loc = remove_loc, remove_rot = remove_rot, remove_ref = remove_ref, remove_size = remove_size, ref_angle = ref_angle)
+  par <- list(type = type, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref, remove_loc = remove_loc, ref_angle = ref_angle) # IDENT 2026-12-07: remove_loc, ref_angle added
 
   return(list(ret_id = ret_func$ret_id, ret_id_alt = ret_func$ret_id_alt, par = par, model = model_mcmc))
 }
@@ -346,6 +355,7 @@ obj_for_identification_real_par <- function(identification, dataset, remove_loc,
   k_rot <- identification$par$k_rot
   p_rot <- identification$par$p_rot
   k_ref <- identification$par$k_ref
+  ref_angle <- if (is.null(identification$par$ref_angle)) 0 else identification$par$ref_angle # IDENT 2026-12-07
 
   k <- dim(dataset$U)[1]
   p <- dim(dataset$U)[2]
@@ -456,8 +466,8 @@ obj_for_identification_real_par <- function(identification, dataset, remove_loc,
     }
   
   }
-  ret_func <- compute_ident_par(obj_to_ident = obj_to_ident, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref, remove_loc = remove_loc, remove_rot = remove_rot, remove_ref = remove_ref, remove_size = remove_size)
-  par <- list(type = type, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref)
+  ret_func <- compute_ident_par(obj_to_ident = obj_to_ident, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref, remove_loc = remove_loc, remove_rot = remove_rot, remove_ref = remove_ref, remove_size = remove_size, ref_angle = ref_angle)
+  par <- list(type = type, k_loc = k_loc, k_rot = k_rot, p_rot = p_rot, k_ref = k_ref, remove_loc = remove_loc, ref_angle = ref_angle) # IDENT 2026-12-07: remove_loc, ref_angle added
   return(list(ret_id = ret_func$ret_id, ret_id_alt = ret_func$ret_id_alt, par = par))
 }
 
@@ -572,6 +582,12 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     ar_mean_id <- array(NA, dim = c(k, nsim))
     ar_mean_id_alt <- ar_mean_id
 
+    # IDENT 2026-12-07: delta and ar with the discrete (pi/2) canonicalisation, added to delta_id and ar_id
+    delta_disc_id <- array(NA, dim = c(k, p, n, nsim))
+    delta_disc_id_alt <- delta_disc_id
+    ar_disc_id <- array(NA, dim = c(k, p, n, nsim))
+    ar_disc_id_alt <- ar_disc_id
+
     sigma_id <- NULL
     sigma_id_alt <- NULL
 
@@ -644,6 +660,11 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     delta_norm_id <- NULL
     delta_norm_id_alt <- NULL
 
+    delta_disc_id <- NULL # IDENT 2026-12-07
+    delta_disc_id_alt <- NULL
+    ar_disc_id <- NULL
+    ar_disc_id_alt <- NULL
+
     ar_id <- NULL
     ar_id_alt <- NULL
 
@@ -703,6 +724,19 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
         delta_id_alt[, , h_set, isim] <- round(delta_s / obj_for_ident$ret_id_alt$size[iobs, isim], approx_dec)
         delta_norm_id[, h_set, isim] <- round(sqrt(rowSums(delta_s^2)), approx_dec)
         delta_norm_id_alt[, h_set, isim] <- round(sqrt(rowSums(delta_s^2)) / obj_for_ident$ret_id_alt$size[iobs, isim], approx_dec)
+
+        # IDENT 2026-12-07: delta_disc. Rotation by q*pi/2 (q = rot_disc), a signed permutation of the axes.
+        # Skew (and Norm): delta %*% R_q %*% diag(1, ref) / size, invariant to the pi/2 rotations and to reflection.
+        # Temp: |delta| %*% |R_q| / size (only the permutation of the axes; the sign is folded).
+        q_disc <- obj_for_ident$ret_id$rot_disc[iobs, isim]
+        rmat_q <- round(matrix(c(cos(q_disc * pi / 2), sin(q_disc * pi / 2), -sin(q_disc * pi / 2), cos(q_disc * pi / 2)), nrow = p))
+        if (model == "Temp") {
+          delta_q <- (model_out$parameters$delta[, , isim] %*% abs(rmat_q)) / obj_for_ident$ret_id$size[iobs, isim]
+        } else {
+          delta_q <- (model_out$parameters$delta[, , isim] %*% rmat_q %*% diag(c(1, obj_for_ident$ret_id$ref[iobs, isim]))) / obj_for_ident$ret_id$size[iobs, isim]
+        }
+        delta_disc_id[, , h_set, isim] <- round(delta_q, approx_dec)
+        delta_disc_id_alt[, , h_set, isim] <- round(delta_q / obj_for_ident$ret_id_alt$size[iobs, isim], approx_dec)
       }
 
       # mean_norm
@@ -751,6 +785,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
          # ar_mean: per-landmark mean over the two axes, invariant also to the orientation of the latent axes
          ar_mean_id[, ] <- (model_out$parameters$ar[, 1, ] + model_out$parameters$ar[, 2, ]) / 2
          ar_mean_id_alt[, ] <- ar_mean_id
+         # IDENT 2026-12-07: ar_disc, ar %*% |R_q| (permutation of the axes for rotations by odd multiples of pi/2)
+         for (isim in 1:nsim)
+         {
+           q_disc <- obj_for_ident$ret_id$rot_disc[iobs, isim]
+           rmat_q <- round(matrix(c(cos(q_disc * pi / 2), sin(q_disc * pi / 2), -sin(q_disc * pi / 2), cos(q_disc * pi / 2)), nrow = p))
+           ar_disc_id[, , h_set, isim] <- model_out$parameters$ar[, , isim] %*% abs(rmat_q)
+           ar_disc_id_alt[, , h_set, isim] <- ar_disc_id[, , h_set, isim]
+         }
       }
     }
     if (model == "Skew") {
@@ -820,6 +862,38 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     h_set <- h_set + 1
   }
 
+  # IDENT 2026-12-07: covariance contrasts.
+  # When location is removed, Sigma is identified only up to Sigma + (I_p x 1_k) A (I_p x 1_k)'
+  # (independent random translations), so the centroid component is not identified.
+  # Identified version: L Sigma_id L', with L = I_p x (I_k - 1_k e_kloc') for the standard identification
+  # (differences from landmark k_loc) and L = I_p x (I_k - 1_k 1_k'/k) for the alternative one (centring).
+  sigma_contr_id <- NULL
+  sigma_contr_id_alt <- NULL
+  var_skew_contr_id <- NULL
+  var_skew_contr_id_alt <- NULL
+  var_marg_time_contr_id <- NULL
+  var_marg_time_contr_id_alt <- NULL
+  var_cond_ar_contr_id <- NULL
+  var_cond_ar_contr_id_alt <- NULL
+  if ((cov_par == T) && isTRUE(obj_for_ident$par$remove_loc)) {
+    e_kloc <- matrix(0, nrow = 1, ncol = k)
+    e_kloc[1, obj_for_ident$par$k_loc] <- 1
+    l_contr <- kronecker(diag(p), diag(k) - matrix(1, nrow = k, ncol = 1) %*% e_kloc)
+    l_contr_alt <- kronecker(diag(p), diag(k) - matrix(1 / k, nrow = k, ncol = k))
+    sigma_contr_id <- contrast_square_obj(sigma_id, l_contr, approx_dec)
+    sigma_contr_id_alt <- contrast_square_obj(sigma_id_alt, l_contr_alt, approx_dec)
+    if ((model == "Temp") || (model == "Skew")) {
+      var_skew_contr_id <- contrast_square_obj(var_skew_id, l_contr, approx_dec)
+      var_skew_contr_id_alt <- contrast_square_obj(var_skew_id_alt, l_contr_alt, approx_dec)
+    }
+    if (model == "Temp") {
+      var_marg_time_contr_id <- contrast_square_obj(var_marg_time_id, l_contr, approx_dec)
+      var_marg_time_contr_id_alt <- contrast_square_obj(var_marg_time_id_alt, l_contr_alt, approx_dec)
+      var_cond_ar_contr_id <- contrast_square_obj(var_cond_ar_id, l_contr, approx_dec)
+      var_cond_ar_contr_id_alt <- contrast_square_obj(var_cond_ar_id_alt, l_contr_alt, approx_dec)
+    }
+  }
+
   ret_id <- list(
     alpha_id = alpha_id,
     xalpha_id = xalpha_id,
@@ -837,8 +911,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     var_skew_id = var_skew_id,
     var_marg_time_id = var_marg_time_id,
     var_cond_ar_id = var_cond_ar_id,
+    sigma_contr_id = sigma_contr_id, # IDENT 2026-12-07
+    var_skew_contr_id = var_skew_contr_id, # IDENT 2026-12-07
+    var_marg_time_contr_id = var_marg_time_contr_id, # IDENT 2026-12-07
+    var_cond_ar_contr_id = var_cond_ar_contr_id, # IDENT 2026-12-07
     ar_id = ar_id,
-    ar_mean_id = ar_mean_id
+    ar_mean_id = ar_mean_id,
+    delta_disc_id = delta_disc_id, # IDENT 2026-12-07
+    ar_disc_id = ar_disc_id # IDENT 2026-12-07
   )
   ret_id_alt <- list(
     alpha_id = alpha_id_alt,
@@ -857,8 +937,14 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
     var_skew_id = var_skew_id_alt,
     var_marg_time_id = var_marg_time_id_alt,
     var_cond_ar_id = var_cond_ar_id_alt,
+    sigma_contr_id = sigma_contr_id_alt, # IDENT 2026-12-07
+    var_skew_contr_id = var_skew_contr_id_alt, # IDENT 2026-12-07
+    var_marg_time_contr_id = var_marg_time_contr_id_alt, # IDENT 2026-12-07
+    var_cond_ar_contr_id = var_cond_ar_contr_id_alt, # IDENT 2026-12-07
     ar_id = ar_id_alt,
-    ar_mean_id = ar_mean_id_alt
+    ar_mean_id = ar_mean_id_alt,
+    delta_disc_id = delta_disc_id_alt, # IDENT 2026-12-07
+    ar_disc_id = ar_disc_id_alt # IDENT 2026-12-07
   )
 
   if (which_save == "all") {
@@ -872,6 +958,22 @@ identification_mcmc <- function(obj_for_ident, model_out, model = c("Norm", "Tem
   }
 }
 
+
+# IDENT 2026-12-07: L par L' for every observation and posterior sample (covariance contrasts)
+contrast_square_obj <- function(par, l_contr, approx_dec) {
+  if (is.null(par)) {
+    return(NULL)
+  }
+  dims <- dim(par)
+  for (h in 1:dims[3])
+  {
+    for (isim in 1:dims[4])
+    {
+      par[, , h, isim] <- round(l_contr %*% par[, , h, isim] %*% t(l_contr), approx_dec)
+    }
+  }
+  return(par)
+}
 
 #' Identify a `k x p` posterior object
 #'
@@ -1258,7 +1360,8 @@ identification_real <- function(obj_for_ident_real, dataset, model_out, model = 
   for (iobs in 1:n)
   {
     psidelta[, , iobs, 1] <- c(dataset$psi[, , iobs]) * c(dataset$delta)
-    mean_skew[, , iobs, 1] <- dataset$mu[, , iobs] + psidelta[, , iobs, 1] * sqrt(2 / pi)
+    # IDENT 2026-12-07: mean of the skew-normal is mu + delta * sqrt(2/pi), as in the sampler (before: psi * delta * sqrt(2/pi))
+    mean_skew[, , iobs, 1] <- dataset$mu[, , iobs] + dataset$delta * sqrt(2 / pi)
   }
   var_skew <- array(NA, dim = c(k * p, k * p, 1))
   var_skew[, , 1] <- dataset$sigma + diag(c(dataset$delta)^2) * (1 - 2 / pi)
