@@ -239,4 +239,4 @@ The help page of each function, such as `?mcmc_samp`, describes all its argument
 
 ## Authors and license
 
-Gianluca Mastrantonio, Politecnico di Torino. Released under the MIT license (see `LICENSE.md`).
+Gianluca Mastrantonio and Martina Amongero, Politecnico di Torino. Released under the MIT license (see `LICENSE.md`).
