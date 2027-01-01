@@ -272,11 +272,22 @@ create_datasets <- function(
   }
 
 
-  reg_coef_cov <- array(c(c(coords), reg_coef), dim = c(k, p, m_cov + 1))
+  # SIM 2026-12-16: the true coefficients are written in the parametrisation of the saved formula
+  # update(reg, ~ . + 1), the one used by the MCMC. With factors, cbind(1, model.matrix(reg)) has one column
+  # more than model.matrix(update(reg, ~ . + 1)) (it keeps every level), and the stored alpha did not match
+  # the model. The two design matrices span the same space, so the coefficients are mapped exactly; the
+  # simulated data do not change.
+  cov_mat_gen <- cbind(1, cov_mat)
+  cov_mat_fit <- model.matrix(update(reg, ~ . + 1), data = covariates)
+  map_coef <- qr.solve(cov_mat_fit, cov_mat_gen)
+  if (max(abs(cov_mat_fit %*% map_coef - cov_mat_gen)) > 1e-8) {
+    stop("the design of update(reg, ~ . + 1) does not span the design of reg plus an intercept")
+  }
+  reg_coef_cov <- array(matrix(c(c(coords), reg_coef), nrow = k * p) %*% t(map_coef), dim = c(k, p, ncol(cov_mat_fit)))
   cov_mat_ext_cov <- vector("list", n)
   mean_vec_cov <- vector("list", n)
   for (iobs in 1:n) {
-    cov_mat_ext_cov[[iobs]] <- create_cov_mat_ext(cbind(1, cov_mat), k, p, iobs)
+    cov_mat_ext_cov[[iobs]] <- create_cov_mat_ext(cov_mat_fit, k, p, iobs)
     mean_vec_cov[[iobs]] <- matrix(cov_mat_ext_cov[[iobs]] %*% c(reg_coef_cov), ncol = p)
   }
 
@@ -395,7 +406,7 @@ create_datasets <- function(
   {
     molt <- (id - 1) / (sets)
     theta[1, id, , ] <- runif(replications * n, -pi * molt, pi * molt)
-    eta[1, id, , ] <- runif(replications * n, rx / 2 * molt, rx / 2 * molt)
+    eta[1, id, , ] <- runif(replications * n, -rx / 2 * molt, rx / 2 * molt) # SIM 2026-12-16: the minimum was rx / 2 * molt (x translation not random)
     eta[2, id, , ] <- runif(replications * n, -ry / 2 * molt, ry / 2 * molt)
     #print("B")
     if (id == 1) {

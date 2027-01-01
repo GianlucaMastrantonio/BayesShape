@@ -1,3 +1,4 @@
+# MCMC version 7 (2026-12-16): previous version 7 (now mcmc_type7_legacy.R) where a regression without intercept is not allowed (marked # MCMC7 (2026-12-16):).
 mcmc_samp_type7 <- function(
   ydata,
   model = c("Norm", "Temp", "Skew"),
@@ -195,6 +196,10 @@ mcmc_samp_type7 <- function(
   m <- ncol(xcov)
   # MCMC6: intercept column (needed by the translation move of the Temp model)
   int_col_xcov <- which(apply(xcov, 2, function(z) all(z == 1)))[1]
+  # MCMC7 (2026-12-16): the intercept is compulsory (the translation, ridge and sign-flip moves shift its coefficient)
+  if (is.na(int_col_xcov)) {
+    stop("MCMC7: the regression must include an intercept (a column of ones in model.matrix(reg))")
+  }
   xcov_ext <- array(NA, dim = c(k * p, k * p * m, n))
   # mu_ext <- vector("list", n)
   for (iobs in 1:n) {
