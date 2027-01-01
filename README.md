@@ -23,7 +23,7 @@ You need a C++ compiler (Rtools on Windows, the Xcode command line tools on macO
 remotes::install_github("GianlucaMastrantonio/BayesShape")
 ```
 
-The MCMC versions 2 and 3 are kept only for reference. Version 2 also needs the package `truncnorm`, which is not installed automatically.
+The MCMC versions 2 and 3 are kept only for reference.
 
 ## The model
 

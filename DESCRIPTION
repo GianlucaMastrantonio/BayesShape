@@ -1,19 +1,29 @@
 Package: BayesShape
-Title: What the Package Does (One Line, Title Case)
+Title: Bayesian Invariant Inference for Two-Dimensional Landmark Data
 Version: 0.0.0.9000
 Authors@R: 
-    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
-Description: What the package does (one paragraph).
+    person("Gianluca", "Mastrantonio", , "gianluca.mastrantonio@polito.it", role = c("aut", "cre"))
+Description: Markov chain Monte Carlo estimation of Bayesian regression models
+    for two-dimensional landmark configurations, when the location, rotation,
+    reflection or size of the objects carries no information. The unknown
+    transformations are sampled together with the parameters. Normal,
+    skew-normal and autoregressive models are available, also with missing
+    landmarks, together with functions to identify the posterior samples and
+    to simulate data.
 License: MIT + file LICENSE
+URL: https://github.com/GianlucaMastrantonio/BayesShape
+BugReports: https://github.com/GianlucaMastrantonio/BayesShape/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.0
 Imports: 
     Matrix,
     LaplacesDemon,
+    mvtnorm,
     tmvtnorm,
+    truncnorm,
     TruncatedNormal,
-       Rcpp
+    Rcpp
 LinkingTo:
     Rcpp,
     RcppArmadillo
